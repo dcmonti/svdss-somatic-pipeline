@@ -1,0 +1,64 @@
+# User config (copy from config.example.yaml)
+config.yaml
+config_*.yaml
+
+# Snakemake working dir
+.snakemake/
+
+# Default output locations (override in config.yaml if you move them)
+/results/
+/hifiasm/
+/out/
+/out_*/
+
+# Logs and benchmarks
+*.log
+benchmarks/
+
+# Bioinformatics data — never commit
+*.bam
+*.bai
+*.cram
+*.crai
+*.sam
+*.fa
+*.fai
+*.fasta
+*.fastq
+*.fq
+*.fa.gz
+*.fasta.gz
+*.fastq.gz
+*.fq.gz
+*.gfa
+*.gfa.gz
+*.fmd
+*.bwt
+*.sa
+*.vcf
+*.vcf.gz
+*.tbi
+*.csi
+*.bed.gz
+*.npz
+
+# Tool binaries / build outputs
+/bin/
+*.o
+*.so
+*.a
+
+# Editor / OS / Python
+__pycache__/
+*.pyc
+*.pyo
+.vscode/
+.idea/
+.DS_Store
+*.swp
+*.swo
+
+# Profiling / misc
+gmon.out
+*.benchmark.txt
+times.txt

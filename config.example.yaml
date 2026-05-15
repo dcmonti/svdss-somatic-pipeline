@@ -1,0 +1,107 @@
+# ============================================================
+# SVDSS Somatic SV Calling Pipeline — example config
+#
+# Copy to config.yaml and edit. Run with:
+#   snakemake --configfile config.yaml -j 16
+# ============================================================
+
+# ---- Tool paths (binaries on PATH, or absolute paths) ----
+svdss_bin: "SVDSS"
+hifiasm_bin: "hifiasm"
+
+# ---- Reference genome ----
+reference: "/path/to/reference.fa"
+# Optional: a second FASTA included in the FMD index (e.g. an alternative haplotype).
+second_reference: ""
+
+# ---- Input reads (raw FASTQ/FASTA, pre-EC) ----
+normal_reads: "/path/to/normal.fq.gz"
+tumor_reads:  "/path/to/tumor.fq.gz"
+
+# ---- Output directories ----
+outdir:         "results"
+hifiasm_outdir: "hifiasm"
+
+# ---- Hifiasm (error correction) ----
+hifiasm:
+  # Normal: low --het-cov keeps germline-supporting reads in the contig set.
+  normal_het_cov: 10
+  # Tumor: either set tumor_purity > 0 (negative-binomial threshold) OR leave it
+  # at 0 and use tumor_het_cov as a static --het-cov.
+  tumor_purity: 0
+  tumor_clonality: 1.0
+  tumor_dispersion: 0.02
+  tumor_somatic_fnr: 0.10
+  tumor_het_cov: 4
+  # Use stock hifiasm (no --het-cov flag, no tumor NB params) — overrides the above.
+  classic: false
+  # Extra flags appended to every hifiasm invocation.
+  extra: ""
+
+# ---- Alignment (minimap2) ----
+alignment:
+  preset: "map-hifi"
+  extra: "--secondary=no --eqx --cs --MD"
+  # Also produce the normal-EC BAM aligned to reference.
+  align_normal: false
+
+# ---- Pre-built inputs (skip upstream steps) ----
+# Leave as "" to compute from scratch. Set a path to skip the step.
+prebuilt:
+  fmd_index:       ""   # skips index_base + search_normal + extract + index_full
+  rutg_fa:         ""   # skips gfa2fa
+  normal_ec_reads: ""   # skips hifiasm_normal
+  tumor_ec_reads:  ""   # skips hifiasm_tumor
+  tumor_bam:       ""   # skips hifiasm_tumor + align_tumor
+  normal_bam:      ""   # skips hifiasm_normal + align_normal
+
+# ---- SVDSS index (ropebwt3) ----
+index:
+  batch_size: "20G"   # ropebwt3 -m
+  sais_threads: 4     # ropebwt3 -p (SAIS + merge together; higher RAM)
+  extra: ""
+
+# ---- SVDSS search ----
+search:
+  bsize: 50000
+  noputative: false   # --noputative: do NOT filter unsmoothed reads
+  noassemble: false   # --noassemble: do NOT merge overlapping SFS into superstrings
+  extra: ""
+
+# ---- SVDSS call ----
+call:
+  min_cluster_weight: 2
+  min_sv_length: 25
+  min_mapq: 20
+  max_cluster_dist: 0       # 0 = automatic
+  noht: false                # --noht: ignore haplotag info even if present
+  clipped: false             # --clipped: also call from soft-clipped reads (EXPERIMENTAL)
+
+  # Save intermediate artefacts.
+  save_clusters: true
+  save_poa: false
+  save_clipped_clusters: false   # honored only if clipped=true
+
+  # Germline filter via the normal r_utg contigs aligned to the reference.
+  # Produces and passes --normal-contigs-bam to SVDSS call.
+  use_normal_contigs: false
+
+  # Haplotagging. When enabled, you MUST provide a tumor BAM that already carries
+  # HP:i: tags (e.g. produced by whatshap haplotag from a phased VCF).
+  # HP tags are copied onto TUMOR_BAM (EC alignments) before calling.
+  use_haplotags: false
+  tumor_haplotag_bam: ""
+
+  # BED of regions to exclude from calling (e.g. centromeres).
+  exclusion_bed: ""
+
+  # Extra flags appended to SVDSS call.
+  extra: ""
+
+# ---- Post-processing of SFS file ----
+postprocess:
+  dedup_sfs: true        # deduplicate SFS entries before calling
+  max_sfs_length: 0      # 0 = no upper bound
+
+# ---- Resources ----
+threads: 16
