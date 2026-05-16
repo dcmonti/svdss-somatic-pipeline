@@ -75,7 +75,7 @@ not expose `--normal-contigs-bam` and a few other flags). Build it and either
 put it on `PATH` or point to it explicitly via `svdss_bin` in the config:
 
 ```bash
-git clone --recursive https://github.com/dcmonti/SVDSS SVDSS
+git clone --recursive https://github.com/dcmonti/SVDSS
 cd SVDSS
 mkdir build && cd build
 cmake .. && make -j
@@ -91,8 +91,9 @@ exposes `--tumor-purity`, `--clonality`, `--dispersion`, `--somatic-fnr` and
 case the pipeline falls back to plain `--het-cov`.
 
 ```bash
-git clone https://github.com/dcmonti/hifiasm hifiasm
+git clone https://github.com/ldenti/hifiasm/
 cd hifiasm
+git checkout het_cov
 make -j
 # the binary is ./hifiasm
 ```
@@ -250,4 +251,4 @@ Installed via [envs/environment.yml](envs/environment.yml):
 Installed manually:
 
 - [SVDSS](https://github.com/dcmonti/SVDSS) (somatic fork — see *Installation §2*)
-- [hifiasm](https://github.com/dcmonti/hifiasm) (somatic fork — see *Installation §3*)
+- [hifiasm](https://github.com/ldenti/hifiasm/tree/het_cov) (somatic fork — see *Installation §3*)
