@@ -19,6 +19,7 @@
 #  14. bcftools sort         -> calls.vcf
 # ============================================================
 
+import gzip
 import os
 from os.path import join as pjoin
 
@@ -416,7 +417,8 @@ if not PREBUILT_FMD:
                         read_names.add(cols[0])
 
             n_extracted = 0
-            with open(input.ec_reads) as inf, open(output.fa, "w") as outf:
+            opener = gzip.open if input.ec_reads.endswith(".gz") else open
+            with opener(input.ec_reads, "rt") as inf, open(output.fa, "w") as outf:
                 write_seq = False
                 for line in inf:
                     if line.startswith(">"):
