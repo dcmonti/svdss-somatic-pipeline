@@ -88,15 +88,28 @@ TUMOR_BAM       = PREBUILT_TUMOR_BAM if PREBUILT_TUMOR_BAM else pjoin(HIFIASM_T_
 NORMAL_BAM      = PREBUILT_NORMAL_BAM if PREBUILT_NORMAL_BAM else pjoin(HIFIASM_N_DIR, "normal.all.bam")
 NORMAL_RUTG_BAM = pjoin(HIFIASM_N_DIR, "normal.r_utg.bam")
 
+# Homopolymer-compressed (HPC) indexing/search. When enabled a separate set of
+# indices/SFS is produced (".hpc"/".hpcN" suffix, N = cap) so HPC and non-HPC
+# runs (and different caps) coexist. The --hpc/--hpc-cap flags are passed to
+# both the index and search steps. hpc_cap caps each homopolymer run at N copies
+# (1 = full collapse, minimap2-style; >1 preserves short runs). Index and search
+# always use the same value (a single derived flag), so they cannot desync.
+HPC_ENABLED = config.get("index", {}).get("hpc", False)
+HPC_CAP     = int(config.get("index", {}).get("hpc_cap", 1))
+_HPC_TOKEN  = "hpc" if HPC_CAP == 1 else f"hpc{HPC_CAP}"
+HPC_SUFFIX  = f".{_HPC_TOKEN}" if HPC_ENABLED else ""
+HPC_FLAG    = f"--hpc --hpc-cap {HPC_CAP}" if HPC_ENABLED else ""
+HPC_TAG     = _HPC_TOKEN if HPC_ENABLED else "no_hpc"
+
 # Index (two-phase)
-INDEX_BASE_FMD = NORMAL_PREFIX + ".ec.base.fmd"
-NORMAL_SFS     = NORMAL_PREFIX + ".ec.sfs"
-MISSING_READS  = NORMAL_PREFIX + ".ec.missing.fa"
-FMD_INDEX      = PREBUILT_FMD if PREBUILT_FMD else pjoin(ODIR, "index", "full.fmd")
+INDEX_BASE_FMD = NORMAL_PREFIX + f".ec.base{HPC_SUFFIX}.fmd"
+NORMAL_SFS     = NORMAL_PREFIX + f".ec{HPC_SUFFIX}.sfs"
+MISSING_READS  = NORMAL_PREFIX + f".ec.missing{HPC_SUFFIX}.fa"
+FMD_INDEX      = PREBUILT_FMD if PREBUILT_FMD else pjoin(ODIR, "index", f"full{HPC_SUFFIX}.fmd")
 
 # Search / Call
-SFS_RAW   = pjoin(ODIR, "search", "specifics.sfs")
-SFS_DEDUP = pjoin(ODIR, "search", "specifics.dedup.sfs")
+SFS_RAW   = pjoin(ODIR, "search", f"specifics.{HPC_TAG}.sfs")
+SFS_DEDUP = pjoin(ODIR, "search", f"specifics.{HPC_TAG}.dedup.sfs")
 CALLS_RAW = pjoin(ODIR, "call", "calls.unsorted.vcf")
 CALLS_VCF = pjoin(ODIR, "call", "calls.vcf")
 CLUSTERS      = pjoin(ODIR, "call", "calls.clusters")
@@ -318,6 +331,7 @@ if not PREBUILT_FMD:
             ref=UNITED_REF,
             batch_size=config["index"].get("batch_size", "20G"),
             sais_threads=config["index"].get("sais_threads", 4),
+            hpc=HPC_FLAG,
             extra=config["index"].get("extra", ""),
         threads: THREADS
         log:
@@ -332,6 +346,7 @@ if not PREBUILT_FMD:
                 -t {threads} \
                 -p {params.sais_threads} \
                 -d \
+                {params.hpc} \
                 {params.extra} \
                 {params.ref} {input.rutg} \
                 -o {output.fmd} \
@@ -353,6 +368,7 @@ if not PREBUILT_FMD:
             sfs=NORMAL_SFS,
         params:
             bsize=config["search"].get("bsize", 50000),
+            hpc=HPC_FLAG,
             extra=config["search"].get("extra", ""),
         threads: THREADS
         log:
@@ -367,6 +383,7 @@ if not PREBUILT_FMD:
                 --fastx {input.fastx} \
                 --bsize {params.bsize} \
                 --threads {threads} \
+                {params.hpc} \
                 {params.extra} \
                 > {output.sfs} \
                 2> {log}
@@ -431,6 +448,7 @@ if not PREBUILT_FMD:
             ref=UNITED_REF,
             batch_size=config["index"].get("batch_size", "20G"),
             sais_threads=config["index"].get("sais_threads", 4),
+            hpc=HPC_FLAG,
             extra=config["index"].get("extra", ""),
         threads: THREADS
         log:
@@ -445,6 +463,7 @@ if not PREBUILT_FMD:
                 -t {threads} \
                 -p {params.sais_threads} \
                 -d \
+                {params.hpc} \
                 {params.extra} \
                 {params.ref} {input.rutg} {input.missing} \
                 -o {output.fmd} \
@@ -466,6 +485,7 @@ rule search:
         bsize=config["search"].get("bsize", 50000),
         noputative="--noputative" if config["search"].get("noputative", False) else "",
         noassemble="--noassemble" if config["search"].get("noassemble", False) else "",
+        hpc=HPC_FLAG,
         extra=config["search"].get("extra", ""),
     threads: THREADS
     log:
@@ -482,6 +502,7 @@ rule search:
             --threads {threads} \
             {params.noputative} \
             {params.noassemble} \
+            {params.hpc} \
             {params.extra} \
             > {output.sfs} \
             2> {log}

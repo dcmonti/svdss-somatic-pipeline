@@ -59,6 +59,17 @@ prebuilt:
 index:
   batch_size: "20G"   # ropebwt3 -m
   sais_threads: 4     # ropebwt3 -p (SAIS + merge together; higher RAM)
+  # Homopolymer-compressed indexing. When true the reference/contigs are
+  # homopolymer-compressed before building the FMD and the search step
+  # compresses reads accordingly (the --hpc/--hpc-cap flags are passed to both
+  # index and search). Mitigates SFS artefacts around homopolymer runs in HiFi
+  # reads. HPC and non-HPC outputs coexist via a ".hpc"/".hpcN" file suffix.
+  hpc: false
+  # Cap each homopolymer run at this many copies before indexing/search.
+  # 1 = full collapse (minimap2-style, most aggressive). Values >1 preserve
+  # short runs and only normalise long ones. Index and search always use the
+  # same value.
+  hpc_cap: 1
   extra: ""
 
 # ---- SVDSS search ----
