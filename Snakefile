@@ -103,9 +103,10 @@ HPC_FLAG    = f"--hpc --hpc-cap {HPC_CAP}" if HPC_ENABLED else ""
 HPC_TAG     = _HPC_TOKEN if HPC_ENABLED else "no_hpc"
 
 # Index (two-phase)
+INDEX_REF = config.get("index", {}).get("index_ref", "") or REF
 INDEX_BASE_FMD = NORMAL_PREFIX + f".ec.base{HPC_SUFFIX}.fmd"
 NORMAL_SFS     = NORMAL_PREFIX + f".ec{HPC_SUFFIX}.sfs"
-MISSING_READS  = NORMAL_PREFIX + f".ec.missing{HPC_SUFFIX}.fa"
+MISSING_READS  = NORMAL_PREFIX + f".ec.missing{HPC_SUFFIX}.fa.gz"
 FMD_INDEX      = PREBUILT_FMD if PREBUILT_FMD else pjoin(ODIR, "index", f"full{HPC_SUFFIX}.fmd")
 
 # Search / Call
@@ -128,6 +129,17 @@ SAVE_CLIPPED_CLUSTERS = (
     and config["call"].get("clipped", False)
 )
 USE_NORMAL_CONTIGS = config["call"].get("use_normal_contigs", False)
+
+# Germline-filter source BAM. The filter (--normal-contigs-bam) counts how many
+# normal entries carry a concordant indel; it is read-based, so it needs read
+# depth to clear its min-read threshold. Normal EC *reads* ("reads", default)
+# give that depth; phased *contigs* ("contigs") carry ~1 copy per haplotype and
+# systematically under-filter germline events (empirically: 97 vs 209 events
+# filtered on HG008). Use "reads" unless you specifically need the assembly.
+GERMLINE_SOURCE = config["call"].get("germline_source", "reads")
+if GERMLINE_SOURCE not in ("reads", "contigs"):
+    raise ValueError("call.germline_source must be 'reads' or 'contigs'")
+GERMLINE_BAM = NORMAL_RUTG_BAM if GERMLINE_SOURCE == "contigs" else NORMAL_BAM
 
 # Haplotagging (HP). When enabled, the user MUST provide a haplotagged tumor BAM.
 USE_HAPLOTAGS         = config["call"].get("use_haplotags", False)
@@ -329,7 +341,7 @@ if not PREBUILT_FMD:
         output:
             fmd=INDEX_BASE_FMD,
         params:
-            ref=UNITED_REF,
+            ref=INDEX_REF,
             batch_size=config["index"].get("batch_size", "20G"),
             sais_threads=config["index"].get("sais_threads", 4),
             hpc=HPC_FLAG,
@@ -418,7 +430,7 @@ if not PREBUILT_FMD:
 
             n_extracted = 0
             opener = gzip.open if input.ec_reads.endswith(".gz") else open
-            with opener(input.ec_reads, "rt") as inf, open(output.fa, "w") as outf:
+            with opener(input.ec_reads, "rt") as inf, gzip.open(output.fa, "wt") as outf:
                 write_seq = False
                 for line in inf:
                     if line.startswith(">"):
@@ -437,17 +449,26 @@ if not PREBUILT_FMD:
 
 # ============================================================
 # Rule: index_full
-#   Final FMD index from ref (+ optional second_reference) + r_utg + missing reads.
+#   Final FMD index = base index (ref [+ second_reference] + r_utg) with the
+#   missing normal reads appended. Instead of re-indexing ref + r_utg + missing
+#   from scratch, we load the base FMD via ropebwt3's `-i` (append) flag and
+#   merge only missing.fa on top. `SVDSS index` forwards `-i` straight to
+#   `ropebwt3 build` (see indexer.cpp / build.c), which restores the existing
+#   index and merges new sequences into it. A BWT/FMD is canonical for the
+#   multiset of sequences it contains, so appending yields an index that is
+#   equivalent for search to a full rebuild, while skipping the (expensive)
+#   re-indexing of the reference + r_utg. In HPC mode the base .fmd carries a
+#   `.hpc` sidecar (written by index_base); the wrapper requires it before
+#   appending in HPC mode and homopolymer-compresses missing.fa on the fly.
 # ============================================================
 if not PREBUILT_FMD:
     rule index_full:
         input:
-            rutg=NORMAL_RUTG_FA,
+            base_fmd=INDEX_BASE_FMD,
             missing=MISSING_READS,
         output:
             fmd=FMD_INDEX,
         params:
-            ref=UNITED_REF,
             batch_size=config["index"].get("batch_size", "20G"),
             sais_threads=config["index"].get("sais_threads", 4),
             hpc=HPC_FLAG,
@@ -465,9 +486,10 @@ if not PREBUILT_FMD:
                 -t {threads} \
                 -p {params.sais_threads} \
                 -d \
+                -i {input.base_fmd} \
                 {params.hpc} \
                 {params.extra} \
-                {params.ref} {input.rutg} {input.missing} \
+                {input.missing} \
                 -o {output.fmd} \
                 2>&1 | tee {log}
             """
@@ -623,11 +645,12 @@ if USE_HAPLOTAGS:
 
 
 # ============================================================
-# Rule: align_normal_contigs (optional, use_normal_contigs only)
+# Rule: align_normal_contigs (optional, germline_source == "contigs" only)
 #   Align hifiasm normal r_utg contigs to reference. Used by SVDSS
-#   call via --normal-contigs-bam as a germline filter.
+#   call via --normal-contigs-bam as a germline filter when
+#   call.germline_source is "contigs" (default is "reads", see align_normal).
 # ============================================================
-if USE_NORMAL_CONTIGS:
+if USE_NORMAL_CONTIGS and GERMLINE_SOURCE == "contigs":
     rule align_normal_contigs:
         input:
             ref=REF,
@@ -664,7 +687,7 @@ rule call:
         fa=REF,
         bam=FINAL_CALL_BAM,
         sfs=SFS_FINAL,
-        **({"normal_ctg_bam": NORMAL_RUTG_BAM} if USE_NORMAL_CONTIGS else {}),
+        **({"normal_ctg_bam": GERMLINE_BAM} if USE_NORMAL_CONTIGS else {}),
     output:
         vcf=CALLS_RAW,
         **({"clusters": CLUSTERS} if SAVE_CLUSTERS else {}),
@@ -680,7 +703,7 @@ rule call:
         clusters_flag=("--clusters " + CLUSTERS) if SAVE_CLUSTERS else "",
         clipped_clusters_flag=("--clip-clusters " + CLIP_CLUSTERS) if SAVE_CLIPPED_CLUSTERS else "",
         poa_flag=("--poa " + POA) if SAVE_POA else "",
-        normal_ctg_flag=("--normal-contigs-bam " + NORMAL_RUTG_BAM) if USE_NORMAL_CONTIGS else "",
+        normal_ctg_flag=("--normal-contigs-bam " + GERMLINE_BAM) if USE_NORMAL_CONTIGS else "",
         exclusion_bed=("--bed-exclusion " + config["call"]["exclusion_bed"]) if config["call"].get("exclusion_bed", "") else "",
         extra=config["call"].get("extra", ""),
     threads: THREADS

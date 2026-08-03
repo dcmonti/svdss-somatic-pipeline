@@ -93,9 +93,18 @@ call:
   save_poa: false
   save_clipped_clusters: false   # honored only if clipped=true
 
-  # Germline filter via the normal r_utg contigs aligned to the reference.
-  # Produces and passes --normal-contigs-bam to SVDSS call.
+  # Germline filter: passes a normal-tissue BAM to SVDSS call via
+  # --normal-contigs-bam. SVDSS drops candidate SVs that a sufficient number of
+  # normal entries also support (germline). Set use_normal_contigs: true to
+  # enable.
   use_normal_contigs: false
+  # Which normal BAM feeds the filter:
+  #   "reads"   (default) normal EC reads aligned to reference (align_normal).
+  #             The read-based filter needs depth, so reads are recommended.
+  #   "contigs" normal r_utg assembly contigs aligned to reference
+  #             (align_normal_contigs). ~1 copy per haplotype -> under-filters
+  #             germline; kept only for backward compatibility.
+  germline_source: reads
 
   # Haplotagging. When enabled, you MUST provide a tumor BAM that already carries
   # HP:i: tags (e.g. produced by whatshap haplotag from a phased VCF).
